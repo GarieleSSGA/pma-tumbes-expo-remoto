@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Control Remoto · Expo PMA Tumbes</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #08130f; color: #eef7f1; min-height: 100dvh;
+      display: flex; flex-direction: column; padding: 14px; gap: 12px;
+      user-select: none;
+    }
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #0f211b; border: 1px solid rgba(255,255,255,.1);
+      border-radius: 14px; padding: 10px 14px;
+    }
+    .top-bar strong { font-size: 13px; letter-spacing: .04em; color: #7fe7b2; }
+    .conn-pill {
+      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 99px;
+      background: rgba(0,199,120,.18); color: #4ade80; border: 1px solid rgba(74,222,128,.35);
+    }
+    .slide-card {
+      background: linear-gradient(135deg, #102a21, #0b1b24);
+      border: 1px solid rgba(0,199,120,.3); border-radius: 16px; padding: 14px 16px;
+      text-align: center;
+    }
+    .slide-num { font-size: 11px; font-weight: 800; letter-spacing: .12em; color: #7fe7b2; }
+    .slide-name { font-size: 20px; font-weight: 900; margin-top: 4px; color: #fff; }
+
+    .big-nav { display: grid; grid-template-columns: 1fr 1.25fr; gap: 10px; }
+    .nav-btn {
+      border: 0; border-radius: 18px; padding: 26px 12px; font-size: 17px; font-weight: 900;
+      cursor: pointer; transition: transform .08s, opacity .15s;
+    }
+    .nav-btn:active { transform: scale(0.96); }
+    .nav-prev { background: #1e293b; color: #e2e8f0; border: 1px solid rgba(255,255,255,.14); }
+    .nav-next { background: linear-gradient(135deg, #00c778, #00a9ed); color: #052016; box-shadow: 0 10px 24px rgba(0,199,120,.28); }
+
+    .ctx-panel {
+      background: #0f211b; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 16px; padding: 12px; display: none; flex-direction: column; gap: 8px;
+    }
+    .ctx-panel.is-visible { display: flex; }
+    .ctx-title { font-size: 11px; font-weight: 800; letter-spacing: .1em; color: #94a3b8; text-transform: uppercase; }
+    .ctx-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .ctx-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .ctx-btn {
+      border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06);
+      color: #f1f5f9; border-radius: 12px; padding: 12px 8px; font-size: 12px; font-weight: 800;
+      cursor: pointer; text-align: center;
+    }
+    .ctx-btn:active { transform: scale(0.96); background: #00c778; color: #06281c; }
+    .ctx-btn.accent { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .ctx-btn.danger { background: #dc2626; border-color: #f87171; color: #fff; grid-column: 1 / -1; padding: 14px; font-size: 14px; }
+
+    .jump-box {
+      background: #0f211b; border: 1px solid rgba(255,255,255,.1);
+      border-radius: 16px; padding: 12px; margin-top: auto;
+    }
+    .jump-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+    .jump-btn {
+      border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04);
+      color: #cbd5e1; border-radius: 10px; padding: 9px 4px; font-size: 11px; font-weight: 800;
+      cursor: pointer;
+    }
+    .jump-btn.is-active { background: #00c778; color: #052016; border-color: #00c778; }
+    .toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,.95); color: #4ade80; border: 1px solid #00c778;
+      padding: 8px 16px; border-radius: 99px; font-size: 12px; font-weight: 800;
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <strong>📱 CONTROL EXPO PMA</strong>
+    <span class="conn-pill" id="conn-pill">🟢 Listo</span>
+  </div>
+
+  <div class="slide-card">
+    <div class="slide-num" id="slide-num">LÁMINA 01 / 12</div>
+    <div class="slide-name" id="slide-name">01 · Portada</div>
+  </div>
+
+  <div class="big-nav">
+    <button class="nav-btn nav-prev" onclick="sendStep(-1)">⬅️ ANTERIOR</button>
+    <button class="nav-btn nav-next" onclick="sendStep(1)">SIGUIENTE ➡️</button>
+  </div>
+
+  <!-- Controles dinámicos según el módulo 3D activo -->
+  <div class="ctx-panel" id="ctx-panel">
+    <div class="ctx-title" id="ctx-title">Controles del Módulo 3D</div>
+    <div id="ctx-body"></div>
+  </div>
+
+  <div class="jump-box">
+    <div class="ctx-title">Salto Rápido de Lámina</div>
+    <div class="jump-grid" id="jump-grid"></div>
+  </div>
+
+  <div class="toast" id="toast">Enviado</div>
+
+  <script>
+    const SLIDES = [
+      '01 · Portada', '02 · Ubicación', '03 · Zoom HD', '04 · Programas',
+      '05 · Cronograma', '06 · M0 Monitoreo', '07 · M1 Cerco', '08 · M2 Fresado',
+      '09 · M3 Capas', '10 · M4 Asfaltado', '11 · M5 Conting.', '12 · Gracias'
+    ];
+
+    const params = new URLSearchParams(window.location.search);
+    const room = params.get('room') || '';
+    let currentSlide = 0;
+
+    function vibrate() { if (navigator.vibrate) navigator.vibrate(22); }
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.classList.add('show');
+      clearTimeout(window._tTimer);
+      window._tTimer = setTimeout(() => t.classList.remove('show'), 950);
+    }
+
+    function sendCmd(cmd, val, extra) {
+      if (!room) { showToast('Escanea el QR desde la PC'); return; }
+      vibrate();
+      const body = Object.assign({ cmd, val, ts: Date.now() }, extra || {});
+      fetch(`https://ntfy.sh/${room}-cmd`, {
+        method: 'POST',
+        body: JSON.stringify(body)
+      }).then(() => showToast('✓ Enviado')).catch(() => showToast('Sin conexión'));
+    }
+
+    function sendStep(delta) {
+      const next = Math.max(0, Math.min(SLIDES.length - 1, currentSlide + delta));
+      updateSlideUI(next);
+      sendCmd('goSlide', next);
+    }
+
+    function jumpTo(idx) {
+      updateSlideUI(idx);
+      sendCmd('goSlide', idx);
+    }
+
+    function updateSlideUI(idx) {
+      currentSlide = Math.max(0, Math.min(SLIDES.length - 1, idx));
+      document.getElementById('slide-num').textContent = `LÁMINA ${String(currentSlide + 1).padStart(2, '0')} / 12`;
+      document.getElementById('slide-name').textContent = SLIDES[currentSlide];
+      document.querySelectorAll('.jump-btn').forEach((b, i) => b.classList.toggle('is-active', i === currentSlide));
+      renderContextControls(currentSlide);
+    }
+
+    function renderContextControls(idx) {
+      const panel = document.getElementById('ctx-panel');
+      const title = document.getElementById('ctx-title');
+      const body = document.getElementById('ctx-body');
+
+      if (idx === 5) {
+        title.textContent = 'Mód. 00 · Instrumentos de Monitoreo';
+        body.innerHTML = `<div class="ctx-grid">
+          <button class="ctx-btn accent" onclick="sendCmd('mod00_select','pq200')">01 · PQ200</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod00_select','gases')">02 · Gases 100D7G</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod00_select','davis')">03 · Davis Pro2</button>
+          <button class="ctx-btn" onclick="sendCmd('mod00_select','all')">👁️ Ver los 3</button>
+          <button class="ctx-btn" style="grid-column:1/-1;" onclick="sendCmd('mod00_wind')">🌬️ Alternar Viento</button>
+        </div>`;
+        panel.classList.add('is-visible');
+      } else if (idx === 6) {
+        title.textContent = 'Mód. 01 · Cerco, Baches y Residuos';
+        body.innerHTML = `<div class="ctx-grid cols-3">
+          <button class="ctx-btn" onclick="sendCmd('mod01_cam','general')">General</button>
+          <button class="ctx-btn" onclick="sendCmd('mod01_cam','union_base')">En Vereda</button>
+          <button class="ctx-btn" onclick="sendCmd('mod01_cam','baches')">Baches</button>
+          <button class="ctx-btn" onclick="sendCmd('mod01_cam','campamento')">Casetas</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod01_cam','residuos')">Residuos</button>
+          <button class="ctx-btn" onclick="sendCmd('mod01_play')">▶/⏸ Play</button>
+        </div>`;
+        panel.classList.add('is-visible');
+      } else if (idx === 7) {
+        title.textContent = 'Mód. 02 · Fresado, Aspersión y Diésel S-50';
+        body.innerHTML = `<div class="ctx-grid">
+          <button class="ctx-btn accent" onclick="sendCmd('mod02_spray')">💧 Aspersión</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod02_fuel')">🔧 Filtros/S-50</button>
+          <button class="ctx-btn" onclick="sendCmd('mod02_tarp')">🟩 Toldo</button>
+          <button class="ctx-btn" onclick="sendCmd('mod02_play')">▶/⏸ Convoy</button>
+          <button class="ctx-btn" onclick="sendCmd('mod02_cam','convoy')">🎥 Convoy</button>
+          <button class="ctx-btn" onclick="sendCmd('mod02_cam','tambor')">🎥 Tambor</button>
+          <button class="ctx-btn" onclick="sendCmd('mod02_cam','filtros')">🎥 Filtros</button>
+          <button class="ctx-btn" onclick="sendCmd('mod02_cam','pq200')">🎥 PQ200</button>
+        </div>`;
+        panel.classList.add('is-visible');
+      } else if (idx === 8) {
+        title.textContent = 'Mód. 03 · Subrasante, Subbase y Base';
+        body.innerHTML = `<div class="ctx-grid cols-3">
+          <button class="ctx-btn accent" onclick="sendCmd('mod03_layer',0)">1. Subras.</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod03_layer',1)">2. Subbase</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod03_layer',2)">3. Base</button>
+          <button class="ctx-btn" onclick="sendCmd('mod03_spray')">💧 Riego</button>
+          <button class="ctx-btn" onclick="sendCmd('mod03_cam','cisterna')">🎥 Cisterna</button>
+          <button class="ctx-btn" onclick="sendCmd('mod03_cam','densidad')">🎥 Proctor</button>
+        </div>`;
+        panel.classList.add('is-visible');
+      } else if (idx === 9) {
+        title.textContent = 'Mód. 04 · Imprimación y Asfaltado';
+        body.innerHTML = `<div class="ctx-grid cols-3">
+          <button class="ctx-btn accent" onclick="sendCmd('mod04_stage',0)">1. MC-30</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod04_stage',1)">2. Curado</button>
+          <button class="ctx-btn accent" onclick="sendCmd('mod04_stage',2)">3. MAC</button>
+          <button class="ctx-btn" onclick="sendCmd('mod04_gas')">🌡️ Gases</button>
+          <button class="ctx-btn" onclick="sendCmd('mod04_spill')">🛡️ Bandejas</button>
+          <button class="ctx-btn" onclick="sendCmd('mod04_cam','general')">🎥 General</button>
+        </div>`;
+        panel.classList.add('is-visible');
+      } else if (idx === 10) {
+        title.textContent = 'Mód. 05 · Plan de Contingencias 3D';
+        body.innerHTML = `<div class="ctx-grid cols-3">
+          <button class="ctx-btn" onclick="sendCmd('mod05_msg',0,{action:'scenario'})">1. Derrame</button>
+          <button class="ctx-btn" onclick="sendCmd('mod05_msg',1,{action:'scenario'})">2. Incendio</button>
+          <button class="ctx-btn" onclick="sendCmd('mod05_msg',2,{action:'scenario'})">3. Sismo</button>
+          <button class="ctx-btn danger" onclick="sendCmd('mod05_msg',null,{action:'toggleResponse'})">🚨 ACTIVAR / REINICIAR BRIGADA</button>
+        </div>`;
+        panel.classList.add('is-visible');
+      } else {
+        panel.classList.remove('is-visible');
+      }
+    }
+
+    // Construir botones de salto rápido
+    document.getElementById('jump-grid').innerHTML = SLIDES.map((s, i) => `
+      <button class="jump-btn ${i === 0 ? 'is-active' : ''}" onclick="jumpTo(${i})">${String(i + 1).padStart(2, '0')}</button>
+    `).join('');
+
+    if (room) {
+      // Escuchar cambios de estado desde la PC
+      const es = new EventSource(`https://ntfy.sh/${room}-state/sse`);
+      es.onmessage = (ev) => {
+        try {
+          const env = JSON.parse(ev.data);
+          if (env && env.event === 'message' && env.message) {
+            const st = JSON.parse(env.message);
+            if (typeof st.slide === 'number') updateSlideUI(st.slide);
+          }
+        } catch (e) {}
+      };
+      // Saludar a la PC para confirmar emparejamiento y cerrar el modal QR en el proyector
+      sendCmd('hello');
+    } else {
+      document.getElementById('conn-pill').textContent = '⚠️ Sin código';
+    }
+  </script>
+</body>
+</html>
