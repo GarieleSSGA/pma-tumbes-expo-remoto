@@ -375,7 +375,7 @@
 
       mqttClient.on('connect', () => {
         isConnected = true;
-        setConnBadge('ok', '🟢 Conectado');
+        setConnBadge('wait', '🟡 Esperando PC...');
         mqttClient.subscribe(`pma-expo/${room}/state`, { qos: 0 });
         sendCmd('hello', null, null, true);
       });
@@ -393,6 +393,7 @@
       mqttClient.on('message', (topic, payload) => {
         try {
           const st = JSON.parse(payload.toString());
+          setConnBadge('ok', '🟢 PC Vinculada');
           if (typeof st.slide === 'number') updateSlideUI(st.slide);
         } catch (e) {}
       });
