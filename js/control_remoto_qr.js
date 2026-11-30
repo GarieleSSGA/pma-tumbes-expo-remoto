@@ -1,16 +1,24 @@
 /**
  * control_remoto_qr.js
- * Control Remoto vía QR desde el celular sin servidor propio (HTTPS SSE via ntfy.sh).
+ * Control Remoto vía QR desde el celular en tiempo real (MQTT sobre WebSockets WSS).
+ * Sin cuota diaria ni HTTP 429, latencia ~40ms, ideal para rotación 3D fluida en vivo.
  * Funciona en GitHub Pages incluso con PC y celular en redes distintas (Wi-Fi / 4G / 5G).
  */
 
 window.RemoteQRController = (function () {
     'use strict';
 
+    const BROKERS = [
+        'wss://broker.emqx.io:8084/mqtt',
+        'wss://broker.hivemq.com:8884/mqtt'
+    ];
+
     let roomId = '';
-    let es = null;
+    let brokerIdx = 0;
+    let client = null;
     let connected = false;
-    let lastMsgTime = 0;
+    let brokerReady = false;
+    const seenIds = new Set();
 
     function generateRoomId() {
         const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -22,15 +30,18 @@ window.RemoteQRController = (function () {
     function getControlUrl() {
         const base = window.location.href.split('?')[0].split('#')[0].replace(/index\.html$/i, '');
         const cleanBase = base.endsWith('/') ? base : (base + '/');
-        return `${cleanBase}control.html?room=${encodeURIComponent(roomId)}`;
+        return `${cleanBase}control.html?room=${encodeURIComponent(roomId)}&b=${brokerIdx}`;
     }
 
     function publishState(slideIdx) {
-        if (!roomId) return;
-        fetch(`https://ntfy.sh/${roomId}-state`, {
-            method: 'POST',
-            body: JSON.stringify({ slide: slideIdx, ts: Date.now() })
-        }).catch(() => {});
+        if (!roomId || !client || !brokerReady) return;
+        try {
+            client.publish(
+                `pma-expo/${roomId}/state`,
+                JSON.stringify({ slide: slideIdx, ts: Date.now() }),
+                { qos: 0, retain: true }
+            );
+        } catch (e) {}
     }
 
     function renderQR() {
@@ -62,7 +73,7 @@ window.RemoteQRController = (function () {
         }
     }
 
-    function setConnectedUI(isConn) {
+    function setConnectedUI(isConn, customStatus) {
         connected = isConn;
         const btn = document.getElementById('btn-remote-qr');
         const status = document.getElementById('qr-status-pill');
@@ -71,19 +82,27 @@ window.RemoteQRController = (function () {
             btn.classList.toggle('is-connected', isConn);
         }
         if (status) {
-            status.textContent = isConn ? '✅ Celular conectado · Listo para exponer' : '⏳ Escanea el QR con la cámara de tu celular';
+            status.textContent = customStatus || (isConn
+                ? '✅ Celular conectado · Listo para exponer'
+                : '⏳ Escanea el QR con la cámara de tu celular');
             status.classList.toggle('is-connected', isConn);
         }
     }
 
     function handleCommand(data) {
         if (!data || !data.cmd) return;
-        if (data.ts && data.ts <= lastMsgTime) return;
-        if (data.ts) lastMsgTime = data.ts;
+        if (data.id) {
+            if (seenIds.has(data.id)) return;
+            seenIds.add(data.id);
+            if (seenIds.size > 150) {
+                const first = seenIds.values().next().value;
+                seenIds.delete(first);
+            }
+        }
 
         if (!connected) {
             setConnectedUI(true);
-            setTimeout(() => closeModal(), 900);
+            setTimeout(() => closeModal(), 700);
         }
 
         switch (data.cmd) {
@@ -228,34 +247,77 @@ window.RemoteQRController = (function () {
         }
     }
 
-    function connectStream() {
-        if (es) { es.close(); es = null; }
-        // ?since=now evita ejecutar comandos viejos al reconectar
-        es = new EventSource(`https://ntfy.sh/${roomId}-cmd/sse`);
-        es.onmessage = (ev) => {
+    function connectStream(tryIdx) {
+        if (typeof window.mqtt === 'undefined') {
+            setConnectedUI(false, '⚠️ Cargando módulo de red...');
+            setTimeout(() => connectStream(tryIdx || 0), 800);
+            return;
+        }
+        if (client) {
+            try { client.end(true); } catch (e) {}
+            client = null;
+        }
+        brokerReady = false;
+        brokerIdx = (typeof tryIdx === 'number') ? tryIdx : 0;
+        const url = BROKERS[brokerIdx];
+        let switched = false;
+
+        const fallbackTimer = setTimeout(() => {
+            if (!brokerReady && brokerIdx + 1 < BROKERS.length) {
+                switched = true;
+                connectStream(brokerIdx + 1);
+            }
+        }, 5000);
+
+        client = window.mqtt.connect(url, {
+            clientId: 'pma-pc-' + Math.random().toString(16).slice(2, 10),
+            clean: true,
+            reconnectPeriod: 2000,
+            connectTimeout: 5000,
+            keepalive: 30
+        });
+
+        client.on('connect', () => {
+            if (switched) return;
+            clearTimeout(fallbackTimer);
+            brokerReady = true;
+            renderQR();
+            client.subscribe(`pma-expo/${roomId}/cmd`, { qos: 0 });
+            if (typeof window.getCurrentSlideIdx === 'function') {
+                publishState(window.getCurrentSlideIdx());
+            }
+        });
+
+        client.on('message', (topic, payload) => {
             try {
-                const envelope = JSON.parse(ev.data);
-                if (envelope && envelope.event === 'message' && envelope.message) {
-                    const payload = JSON.parse(envelope.message);
-                    handleCommand(payload);
-                }
+                const data = JSON.parse(payload.toString());
+                handleCommand(data);
             } catch (e) {}
-        };
+        });
+
+        client.on('error', () => {
+            if (!brokerReady && !switched && brokerIdx + 1 < BROKERS.length) {
+                switched = true;
+                clearTimeout(fallbackTimer);
+                connectStream(brokerIdx + 1);
+            }
+        });
     }
 
     function init() {
         roomId = sessionStorage.getItem('pma_remote_room') || generateRoomId();
         sessionStorage.setItem('pma_remote_room', roomId);
         renderQR();
-        connectStream();
+        connectStream(0);
     }
 
     function resetRoom() {
         roomId = generateRoomId();
         sessionStorage.setItem('pma_remote_room', roomId);
+        seenIds.clear();
         setConnectedUI(false);
         renderQR();
-        connectStream();
+        connectStream(0);
     }
 
     function openModal() {

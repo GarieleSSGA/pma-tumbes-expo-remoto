@@ -158,33 +158,60 @@
 
   <div class="toast" id="toast">Enviado</div>
 
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <script>
     const SLIDES = [
       '01 · Portada', '02 · Ubicación', '03 · Zoom HD', '04 · Programas',
       '05 · Cronograma', '06 · M0 Monitoreo', '07 · M1 Cerco', '08 · M2 Fresado',
       '09 · M3 Capas', '10 · M4 Asfaltado', '11 · M5 Conting.', '12 · Gracias'
     ];
+    const BROKERS = [
+      'wss://broker.emqx.io:8084/mqtt',
+      'wss://broker.hivemq.com:8884/mqtt'
+    ];
 
     const params = new URLSearchParams(window.location.search);
     const room = params.get('room') || '';
+    const brokerIdx = Math.max(0, Math.min(BROKERS.length - 1, Number(params.get('b')) || 0));
     let currentSlide = 0;
+    let mqttClient = null;
+    let isConnected = false;
 
-    function vibrate() { if (navigator.vibrate) navigator.vibrate(22); }
+    function vibrate() { if (navigator.vibrate) navigator.vibrate(18); }
     function showToast(msg) {
       const t = document.getElementById('toast');
       t.textContent = msg; t.classList.add('show');
       clearTimeout(window._tTimer);
-      window._tTimer = setTimeout(() => t.classList.remove('show'), 950);
+      window._tTimer = setTimeout(() => t.classList.remove('show'), 800);
     }
 
-    function sendCmd(cmd, val, extra) {
+    function setConnBadge(state, text) {
+      const pill = document.getElementById('conn-pill');
+      if (!pill) return;
+      pill.textContent = text;
+      if (state === 'ok') {
+        pill.style.background = 'rgba(0,199,120,.2)';
+        pill.style.color = '#4ade80';
+        pill.style.borderColor = 'rgba(74,222,128,.4)';
+      } else if (state === 'wait') {
+        pill.style.background = 'rgba(245,158,11,.2)';
+        pill.style.color = '#fbbf24';
+        pill.style.borderColor = 'rgba(251,191,36,.4)';
+      } else {
+        pill.style.background = 'rgba(239,68,68,.2)';
+        pill.style.color = '#f87171';
+        pill.style.borderColor = 'rgba(248,113,113,.4)';
+      }
+    }
+
+    function sendCmd(cmd, val, extra, silent) {
       if (!room) { showToast('Escanea el QR desde la PC'); return; }
-      vibrate();
-      const body = Object.assign({ cmd, val, ts: Date.now() }, extra || {});
-      fetch(`https://ntfy.sh/${room}-cmd`, {
-        method: 'POST',
-        body: JSON.stringify(body)
-      }).then(() => showToast('✓ Enviado')).catch(() => showToast('Sin conexión'));
+      if (!mqttClient || !isConnected) { showToast('⏳ Conectando...'); return; }
+      if (!silent) vibrate();
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const body = Object.assign({ cmd, val, id, ts: Date.now() }, extra || {});
+      mqttClient.publish(`pma-expo/${room}/cmd`, JSON.stringify(body), { qos: 0 });
+      if (!silent) showToast('✓ Enviado');
     }
 
     function sendStep(delta) {
@@ -212,7 +239,7 @@
       sendCmd('cam_orbit', null, { az, pol, zoom });
     }
 
-    // Touchpad 3D con envío agrupado (throttle ~200ms) para rotación fluida sin saturar red
+    // Touchpad 3D en tiempo real sobre WebSocket (throttle 65ms = ~15fps ultra fluido sin lag)
     (function setup3DPad() {
       const pad = document.getElementById('pad-3d');
       if (!pad) return;
@@ -221,13 +248,13 @@
 
       function flushOrbit(force) {
         const now = Date.now();
-        if (!force && now - lastSend < 200) return;
-        if (Math.abs(accAz) < 0.015 && Math.abs(accPol) < 0.015) return;
+        if (!force && now - lastSend < 65) return;
+        if (Math.abs(accAz) < 0.01 && Math.abs(accPol) < 0.01) return;
         sendCmd('cam_orbit', null, {
           az: Number(accAz.toFixed(3)),
           pol: Number(accPol.toFixed(3)),
           zoom: 1
-        });
+        }, true);
         accAz = 0; accPol = 0; lastSend = now;
       }
 
@@ -337,21 +364,40 @@
     `).join('');
 
     if (room) {
-      // Escuchar cambios de estado desde la PC
-      const es = new EventSource(`https://ntfy.sh/${room}-state/sse`);
-      es.onmessage = (ev) => {
+      setConnBadge('wait', '🟡 Conectando...');
+      mqttClient = window.mqtt.connect(BROKERS[brokerIdx], {
+        clientId: 'pma-ph-' + Math.random().toString(16).slice(2, 10),
+        clean: true,
+        reconnectPeriod: 1500,
+        connectTimeout: 5000,
+        keepalive: 30
+      });
+
+      mqttClient.on('connect', () => {
+        isConnected = true;
+        setConnBadge('ok', '🟢 Conectado');
+        mqttClient.subscribe(`pma-expo/${room}/state`, { qos: 0 });
+        sendCmd('hello', null, null, true);
+      });
+
+      mqttClient.on('reconnect', () => {
+        isConnected = false;
+        setConnBadge('wait', '🟡 Reconectando...');
+      });
+
+      mqttClient.on('offline', () => {
+        isConnected = false;
+        setConnBadge('err', '🔴 Sin señal');
+      });
+
+      mqttClient.on('message', (topic, payload) => {
         try {
-          const env = JSON.parse(ev.data);
-          if (env && env.event === 'message' && env.message) {
-            const st = JSON.parse(env.message);
-            if (typeof st.slide === 'number') updateSlideUI(st.slide);
-          }
+          const st = JSON.parse(payload.toString());
+          if (typeof st.slide === 'number') updateSlideUI(st.slide);
         } catch (e) {}
-      };
-      // Saludar a la PC para confirmar emparejamiento y cerrar el modal QR en el proyector
-      sendCmd('hello');
+      });
     } else {
-      document.getElementById('conn-pill').textContent = '⚠️ Sin código';
+      setConnBadge('err', '⚠️ Sin código');
     }
   </script>
 </body>
