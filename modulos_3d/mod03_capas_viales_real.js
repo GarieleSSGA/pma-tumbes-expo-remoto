@@ -557,5 +557,19 @@ window.Mod03CapasVialesReal = (function () {
         renderer.render(scene, camera);
     }
 
-    return { init, setLayer, togglePlay, reset, toggleSpray, toggleFuel, setCamera, resize, LAYERS_META };
+    function orbitBy(dAzimuth, dPolar, zoomScale) {
+        if (!camera || !controls) return;
+        const offset = camera.position.clone().sub(controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta += (dAzimuth || 0);
+        sph.phi = Math.max(0.14, Math.min(Math.PI / 2 - 0.05, sph.phi + (dPolar || 0)));
+        const minD = controls.minDistance || 2.5;
+        const maxD = controls.maxDistance || 68;
+        sph.radius = Math.max(minD, Math.min(maxD, sph.radius * (zoomScale || 1)));
+        offset.setFromSpherical(sph);
+        camera.position.copy(controls.target).add(offset);
+        controls.update();
+    }
+
+    return { init, setLayer, togglePlay, reset, toggleSpray, toggleFuel, setCamera, resize, orbitBy, LAYERS_META };
 })();

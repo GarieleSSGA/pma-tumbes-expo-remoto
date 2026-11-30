@@ -56,6 +56,39 @@
     .ctx-btn.accent { background: #0284c7; border-color: #38bdf8; color: #fff; }
     .ctx-btn.danger { background: #dc2626; border-color: #f87171; color: #fff; grid-column: 1 / -1; padding: 14px; font-size: 14px; }
 
+    /* Panel táctil para rotar/inclinar/hacer zoom en la vista 3D */
+    .cam3d-panel {
+      background: #0d1d24; border: 1px solid rgba(56,189,248,.32);
+      border-radius: 16px; padding: 12px; display: none; flex-direction: column; gap: 10px;
+    }
+    .cam3d-panel.is-visible { display: flex; }
+    .cam3d-head { display: flex; align-items: center; justify-content: space-between; }
+    .cam3d-reset {
+      border: 1px solid rgba(56,189,248,.4); background: rgba(2,132,199,.22);
+      color: #7dd3fc; border-radius: 8px; padding: 4px 10px; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .cam3d-reset:active { transform: scale(0.95); background: #0284c7; color: #fff; }
+    .pad-3d {
+      height: 108px; border-radius: 14px; touch-action: none; position: relative;
+      background:
+        radial-gradient(circle at center, rgba(56,189,248,.16) 0%, rgba(15,23,42,.55) 75%),
+        repeating-linear-gradient(0deg, rgba(255,255,255,.04) 0 1px, transparent 1px 18px),
+        repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 1px, transparent 1px 18px);
+      border: 1.5px dashed rgba(56,189,248,.45);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #bae6fd; font-size: 12px; font-weight: 800; text-align: center; cursor: grab;
+    }
+    .pad-3d.is-dragging { border-color: #4ade80; background-color: rgba(0,199,120,.14); color: #86efac; }
+    .pad-3d small { font-size: 10px; font-weight: 600; color: #94a3b8; margin-top: 3px; }
+    .cam3d-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .cam3d-btn {
+      border: 1px solid rgba(56,189,248,.24); background: rgba(255,255,255,.06);
+      color: #e2e8f0; border-radius: 11px; padding: 11px 6px; font-size: 12px; font-weight: 800;
+      cursor: pointer; text-align: center;
+    }
+    .cam3d-btn:active { transform: scale(0.95); background: #0284c7; color: #fff; }
+    .cam3d-btn.zoom { background: rgba(0,199,120,.14); border-color: rgba(74,222,128,.35); color: #86efac; }
+
     .jump-box {
       background: #0f211b; border: 1px solid rgba(255,255,255,.1);
       border-radius: 16px; padding: 12px; margin-top: auto;
@@ -96,6 +129,26 @@
   <div class="ctx-panel" id="ctx-panel">
     <div class="ctx-title" id="ctx-title">Controles del Módulo 3D</div>
     <div id="ctx-body"></div>
+  </div>
+
+  <!-- Control táctil de cámara 3D (visible en láminas 3D: 06 a 11) -->
+  <div class="cam3d-panel" id="cam3d-panel">
+    <div class="cam3d-head">
+      <div class="ctx-title" style="color:#7dd3fc;">🎮 Mover Vista 3D en Pantalla</div>
+      <button class="cam3d-reset" onclick="sendCmd('cam_reset')">🎯 Centrar</button>
+    </div>
+    <div class="pad-3d" id="pad-3d">
+      👆 Desliza tu dedo aquí para rotar el 3D
+      <small>Izquierda / Derecha / Arriba / Abajo</small>
+    </div>
+    <div class="cam3d-grid">
+      <button class="cam3d-btn" onclick="orbitStep(0.38, 0, 1)">↺ Girar Izq</button>
+      <button class="cam3d-btn" onclick="orbitStep(0, -0.18, 1)">⬆️ Subir</button>
+      <button class="cam3d-btn" onclick="orbitStep(-0.38, 0, 1)">↻ Girar Der</button>
+      <button class="cam3d-btn zoom" onclick="orbitStep(0, 0, 1.25)">🔍− Alejar</button>
+      <button class="cam3d-btn" onclick="orbitStep(0, 0.18, 1)">⬇️ Bajar</button>
+      <button class="cam3d-btn zoom" onclick="orbitStep(0, 0, 0.80)">🔍+ Acercar</button>
+    </div>
   </div>
 
   <div class="jump-box">
@@ -151,7 +204,57 @@
       document.getElementById('slide-name').textContent = SLIDES[currentSlide];
       document.querySelectorAll('.jump-btn').forEach((b, i) => b.classList.toggle('is-active', i === currentSlide));
       renderContextControls(currentSlide);
+      const camPanel = document.getElementById('cam3d-panel');
+      if (camPanel) camPanel.classList.toggle('is-visible', currentSlide >= 5 && currentSlide <= 10);
     }
+
+    function orbitStep(az, pol, zoom) {
+      sendCmd('cam_orbit', null, { az, pol, zoom });
+    }
+
+    // Touchpad 3D con envío agrupado (throttle ~200ms) para rotación fluida sin saturar red
+    (function setup3DPad() {
+      const pad = document.getElementById('pad-3d');
+      if (!pad) return;
+      let dragging = false, lastX = 0, lastY = 0;
+      let accAz = 0, accPol = 0, lastSend = 0;
+
+      function flushOrbit(force) {
+        const now = Date.now();
+        if (!force && now - lastSend < 200) return;
+        if (Math.abs(accAz) < 0.015 && Math.abs(accPol) < 0.015) return;
+        sendCmd('cam_orbit', null, {
+          az: Number(accAz.toFixed(3)),
+          pol: Number(accPol.toFixed(3)),
+          zoom: 1
+        });
+        accAz = 0; accPol = 0; lastSend = now;
+      }
+
+      pad.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        lastX = e.clientX; lastY = e.clientY;
+        pad.classList.add('is-dragging');
+        if (pad.setPointerCapture) pad.setPointerCapture(e.pointerId);
+      });
+      pad.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        accAz -= dx * 0.011;
+        accPol -= dy * 0.008;
+        flushOrbit(false);
+      });
+      function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        pad.classList.remove('is-dragging');
+        flushOrbit(true);
+      }
+      pad.addEventListener('pointerup', endDrag);
+      pad.addEventListener('pointercancel', endDrag);
+    })();
 
     function renderContextControls(idx) {
       const panel = document.getElementById('ctx-panel');

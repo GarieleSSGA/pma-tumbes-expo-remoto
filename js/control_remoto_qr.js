@@ -188,6 +188,43 @@ window.RemoteQRController = (function () {
                 }
                 break;
             }
+            case 'cam_orbit': {
+                const idx = typeof window.getCurrentSlideIdx === 'function' ? window.getCurrentSlideIdx() : -1;
+                const az = Number(data.az) || 0;
+                const pol = Number(data.pol) || 0;
+                const zoom = Number(data.zoom) || 1;
+                const mods = {
+                    5: window.Mod00MonitoreoReal,
+                    6: window.Mod01CercoReal,
+                    7: window.Mod02FresadoraReal,
+                    8: window.Mod03CapasVialesReal,
+                    9: window.Mod04AsfaltadoReal
+                };
+                if (mods[idx] && typeof mods[idx].orbitBy === 'function') {
+                    mods[idx].orbitBy(az, pol, zoom);
+                } else if (idx === 10) {
+                    const ifr = document.getElementById('contingencias-iframe');
+                    if (ifr && ifr.contentWindow) {
+                        ifr.contentWindow.postMessage({ type: 'pma_remote', action: 'orbit', az, pol, zoom }, '*');
+                    }
+                }
+                break;
+            }
+            case 'cam_reset': {
+                const idx = typeof window.getCurrentSlideIdx === 'function' ? window.getCurrentSlideIdx() : -1;
+                if (idx === 5 && typeof window.selectMod00 === 'function') window.selectMod00('all');
+                else if (idx === 6 && window.Mod01CercoReal) window.Mod01CercoReal.setCamera('general');
+                else if (idx === 7 && window.Mod02FresadoraReal) window.Mod02FresadoraReal.setCamera('convoy');
+                else if (idx === 8 && window.Mod03CapasVialesReal) window.Mod03CapasVialesReal.setCamera('general');
+                else if (idx === 9 && window.Mod04AsfaltadoReal) window.Mod04AsfaltadoReal.setCamera('general');
+                else if (idx === 10) {
+                    const ifr = document.getElementById('contingencias-iframe');
+                    if (ifr && ifr.contentWindow) {
+                        ifr.contentWindow.postMessage({ type: 'pma_remote', action: 'cam', val: 'general' }, '*');
+                    }
+                }
+                break;
+            }
         }
     }
 

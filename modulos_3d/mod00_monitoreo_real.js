@@ -654,5 +654,19 @@ window.Mod00MonitoreoReal = (function () {
         renderer.render(scene, camera);
     }
 
-    return { init, focusInstrument, toggleWind, resize };
+    function orbitBy(dAzimuth, dPolar, zoomScale) {
+        if (!camera || !controls) return;
+        const offset = camera.position.clone().sub(controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta += (dAzimuth || 0);
+        sph.phi = Math.max(0.14, Math.min(Math.PI / 2 - 0.05, sph.phi + (dPolar || 0)));
+        const minD = controls.minDistance || 1.2;
+        const maxD = controls.maxDistance || 25;
+        sph.radius = Math.max(minD, Math.min(maxD, sph.radius * (zoomScale || 1)));
+        offset.setFromSpherical(sph);
+        camera.position.copy(controls.target).add(offset);
+        controls.update();
+    }
+
+    return { init, focusInstrument, toggleWind, resize, orbitBy };
 })();

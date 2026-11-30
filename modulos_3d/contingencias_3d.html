@@ -1579,6 +1579,18 @@
                 toggleResponse();
             } else if (ev.data.action === 'cam' && typeof setCameraPreset === 'function') {
                 setCameraPreset(ev.data.val);
+            } else if (ev.data.action === 'orbit') {
+                camTransition = null;
+                const offset = camera.position.clone().sub(controls.target);
+                const sph = new THREE.Spherical().setFromVector3(offset);
+                sph.theta += (ev.data.az || 0);
+                sph.phi = Math.max(0.14, Math.min(Math.PI / 2 - 0.05, sph.phi + (ev.data.pol || 0)));
+                const minD = controls.minDistance || 3.0;
+                const maxD = controls.maxDistance || 42;
+                sph.radius = Math.max(minD, Math.min(maxD, sph.radius * (ev.data.zoom || 1)));
+                offset.setFromSpherical(sph);
+                camera.position.copy(controls.target).add(offset);
+                controls.update();
             }
         });
     </script>
